@@ -1818,6 +1818,13 @@ Android 上无法闭环，要么要把用户链接交给外部服务，宁可不
   下载页就自然出现一个可折叠分组，而不是几十张散落的图片任务。**单张不加前缀**
   （一个只有一张图的「文件夹」没有意义），所以「下载全部 / 下载所选」走批量入口、单张下载走
   `downloadVideoMedia`。批量入口同时负责传合轨音轨，别再退回只传 `url` 的写法。
+- **下载页定位滚动（fork）**：`DownloadScreen` 的 `listState` 有两条定位路径，共用同一套
+  `rootTasks`（无 `/` 单文件）在前 / `folderGroups`（含 `/` 按顶级目录分组）在下的下标口径：
+  ① 解析页入队后 `ResolveViewModel.pendingScrollTaskId` → 滚到**新入队任务**；
+  ② **跳转/直达进入下载页**（MainScreen `openTab=Download` 且确实从别的 Tab 切过来：通知点击、
+  深链接磁力预填）→ `locateActiveOnEnter` 滚到**当前 STATUS_DOWNLOADING/STATUS_PENDING 里列表最靠前**的任务。
+  边界：手动切 Tab、已在下载页再点通知、无活动任务时不滚；都只滚一次（消费即停）。
+  列表未加载完先等 `tasks` 更新再判定，避免空列表时白滚。
 
 **TODO（改动前先读）**：
 

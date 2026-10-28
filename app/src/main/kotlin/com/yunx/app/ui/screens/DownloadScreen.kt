@@ -141,6 +141,14 @@ fun DownloadScreen(
     incomingAddUrl: String? = null,
     /** [incomingAddUrl] 被接手后回调（宿主清空，避免重组时重复弹窗） */
     onIncomingAddUrlConsumed: () -> Unit = {},
+    /**
+     * ★ fork：跳转/直达进入下载页（通知点击、深链接切到本页）时置 true —— 滚到**当前正在下载/排队中**
+     * 的最靠前任务（单文件 → 该条目；文件夹 → 其顶级目录分组）。列表未加载完先等 tasks 更新再滚；
+     * 无活动任务则静默消费。手动切 Tab 进来不会置位（见 MainScreen openTab 判定）。
+     */
+    locateActiveOnEnter: Boolean = false,
+    /** [locateActiveOnEnter] 消费完回调（宿主清空，只滚一次） */
+    onLocateActiveConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -180,6 +188,36 @@ fun DownloadScreen(
             lastScrolledTaskId = id
             onScrollTaskConsumed()
         }
+    }
+
+    // ★ fork：跳转/直达进入下载页（MainScreen openTab=Download 且发生了实际切页）时，
+    // 滚到「当前正在下载/排队中」的最靠前任务。与上面的入队滚动共用 listState 与同一套
+    // rootTasks/folderGroups 下标口径；只滚一次，消费即停。
+    LaunchedEffect(locateActiveOnEnter, tasks) {
+        if (!locateActiveOnEnter) return@LaunchedEffect
+        if (tasks.isEmpty()) return@LaunchedEffect  // 列表未加载：等下一次 tasks 更新再判定
+        val active = tasks.firstOrNull {
+            it.status == DownloadTaskEntity.STATUS_DOWNLOADING ||
+                it.status == DownloadTaskEntity.STATUS_PENDING
+        }
+        if (active == null) {
+            // 无正在下载/排队任务：静默消费，不滚动
+            onLocateActiveConsumed()
+            return@LaunchedEffect
+        }
+        val rootCount = tasks.count { !it.fileName.contains('/') }
+        val index = if (!active.fileName.contains('/')) {
+            tasks.indexOfFirst { it.id == active.id && !it.fileName.contains('/') }
+        } else {
+            // 文件夹任务：定位到其顶级目录分组（与入队滚动同一口径）
+            val folder = active.fileName.substringBefore('/')
+            val groups = tasks.filter { it.fileName.contains('/') }
+                .map { it.fileName.substringBefore('/') }.distinct()
+            val groupIdx = groups.indexOf(folder)
+            if (groupIdx >= 0) rootCount + groupIdx else -1
+        }
+        if (index >= 0) listState.animateScrollToItem(index)
+        onLocateActiveConsumed()  // 无论是否滚到都只触发一次
     }
 
     var showAddDialog by remember { mutableStateOf(false) }

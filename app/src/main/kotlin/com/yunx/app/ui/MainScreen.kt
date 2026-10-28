@@ -261,9 +261,16 @@ fun MainScreen(
 ) {
     var currentTab by rememberSaveable { mutableStateOf(MainTab.Resolve) }
 
+    // ★ fork：外部跳转直达下载页（通知点击 / 深链接切到 Download）时的一次性「定位当前下载项」请求。
+    // 只在 openTab=Download 且**确实从别的 Tab 切过来**时置位；已在下载页再点通知、手动切 Tab 都不置位。
+    var locateActiveDownload by remember { mutableStateOf(false) }
+
     // 外部来源请求切 Tab：读一次即消费（清空由调用方做）
     LaunchedEffect(openTab) {
         if (openTab != null) {
+            if (openTab == MainTab.Download && currentTab != MainTab.Download) {
+                locateActiveDownload = true
+            }
             currentTab = openTab
             onOpenTabConsumed()
         }
@@ -1391,7 +1398,10 @@ fun MainScreen(
                                     downloadDebug = ThemeController.downloadDebug,
                                     // 深链接进来的直链 / 磁力：预填「添加下载任务」弹窗，由用户确认后入队
                                     incomingAddUrl = incomingAddUrl,
-                                    onIncomingAddUrlConsumed = onIncomingAddUrlConsumed
+                                    onIncomingAddUrlConsumed = onIncomingAddUrlConsumed,
+                                    // ★ fork：跳转直达下载页时滚到当前正在下载/排队中的最靠前任务
+                                    locateActiveOnEnter = locateActiveDownload,
+                                    onLocateActiveConsumed = { locateActiveDownload = false }
                                 )
                                 MainTab.Settings -> SettingsScreen(
                                     scrollBehavior = scrollBehavior,
