@@ -321,23 +321,10 @@ fun MainScreen(
     var showUpdateSheet by remember { mutableStateOf(false) }
     // 最近一次成功拿到的真实 Release：既用于「发现新版本」弹窗，也供设置页的开发调试入口直接预览
     var latestRelease by remember { mutableStateOf<UpdateChecker.Release?>(null) }
-    LaunchedEffect(Unit) {
-        when (val result = UpdateChecker.fetchLatestRelease(ThemeController.acceptPrereleaseUpdate)) {
-            is UpdateChecker.CheckResult.Failure -> Unit // 启动检查不打扰用户，失败原因已由 UpdateChecker 打 E 级日志
-            is UpdateChecker.CheckResult.Success -> {
-                val release = result.release
-                latestRelease = release
-                val current = UpdateChecker.currentVersion(context)
-                val prefs = context.getSharedPreferences("yunx_prefs", android.content.Context.MODE_PRIVATE)
-                val ignored = prefs.getString("ignored_version", "")
-                if (UpdateChecker.compareVersions(release.tagName, current) > 0 &&
-                    release.tagName != ignored
-                ) {
-                    showUpdateSheet = true
-                }
-            }
-        }
-    }
+    // ★ fork 偏离（相对上游启动自动检查）：**移除启动自动检查更新**——不再在 App 启动时静默拉取
+    // GitHub Release 并自动弹更新窗（与公告弹窗同款处理，见 Agent.md §3.23 注记）。
+    // 手动检查（checkForUpdate，设置页入口）、调试预览（previewUpdateSheet）、UpdateSheet UI 全部原样保留；
+    // 因此 latestRelease 初始为 null，预览入口需先手动检查一次拿到 Release 才可用。
 
     /**
      * 手动检查更新：与启动检查共用同一份状态和同一个 [UpdateSheet]（设置页不再自己实现一份弹窗）。

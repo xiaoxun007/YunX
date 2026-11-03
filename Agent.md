@@ -561,6 +561,13 @@ FileNameText(text = file.fname, style = MaterialTheme.typography.bodyLarge, font
 
 ### 3.23 「接受预发布版更新」开关（检查更新是否包含 GitHub Pre-release）
 
+> **★ fork 偏离注记（2026-10-29，供同步上游时对照）**：上游在 `MainScreen` 启动时会静默
+> `UpdateChecker.fetchLatestRelease()` 并在发现新版时**自动弹 UpdateSheet**；本 fork **已移除启动自动检查**
+> （与公告弹窗同款处理：删 `LaunchedEffect(Unit)` 启动检查块，保留代码结构）。**手动检查入口**
+> （设置页「检查更新」→ `checkForUpdate`）、**调试预览**（`previewUpdateSheet`）、`UpdateSheet` UI、
+> `UpdateChecker.kt` 全部原样保留。因此 `latestRelease` 初始为 null，调试预览需先手动检查一次才可用。
+> 同步上游时，自动弹窗触发点一律以「不弹」为准；预发布开关与比较规则不受影响。
+
 设置页「通用」组的「检查更新」下面一项即该开关。持久化在
 `app/src/main/kotlin/com/yunx/app/data/prefs/SettingsRepository.kt` 的 `acceptPrereleaseUpdate`
 （键 `accept_prerelease_update`，默认 `false` = 只收正式版），内存态在 `ThemeController.acceptPrereleaseUpdate`。
@@ -573,7 +580,7 @@ FileNameText(text = file.fname, style = MaterialTheme.typography.bodyLarge, font
 | 预发布（开关打开） | `RELEASES_LIST_URL` = `/repos/CYQawa/YunX/releases` | 返回数组、按发布时间倒序；取第一条 `draft == false` 且 `tag_name` 非空的版本，因此**可能命中 Pre-release** |
 
 - 统一入口 `UpdateChecker.fetchLatestRelease(includePrerelease: Boolean = false)`；`fetchBody()` 负责 HTTP 与错误文案（403/429 限流提示、404「仓库暂无 Release」），`parseRelease()` 负责解析并回填 `Release.prerelease`。
-- 两个调用点都在 `app/src/main/kotlin/com/yunx/app/ui/MainScreen.kt`（启动检查 + 手动检查），都传 `ThemeController.acceptPrereleaseUpdate`；**切换开关后不会自动重查**，下一次手动检查（或重启后的启动检查）才生效。
+- 两个调用点都在 `app/src/main/kotlin/com/yunx/app/ui/MainScreen.kt`（~~启动检查 +~~ 手动检查 + 调试预览共用同一次 `latestRelease` 缓存），都传 `ThemeController.acceptPrereleaseUpdate`；**切换开关后不会自动重查**，下一次手动检查才生效（启动自动检查已按 fork 偏离移除）。
 - `app/src/main/kotlin/com/yunx/app/ui/screens/UpdateSheet.kt` 在版本号后面加了一枚「预发布」小标签（`release.prerelease == true` 时），避免用户不知情地装上测试包。
 
 **说明正文的装饰过滤（`UpdateChecker.cleanReleaseNotes`）**：`UpdateSheet` 是用**纯文本** `Text()` 显示
@@ -1812,17 +1819,21 @@ Android 上无法闭环，要么要把用户链接交给外部服务，宁可不
   这一张入队）；**长按进入多选**（多选态下右下角的下载按钮让位给勾选框，底部换成 `MultiSelectBar`
   的「下载所选」，顶栏换成「已选 N 张 / 全选」，系统返回键先退出多选 —— 与网盘多选同一套措辞）。
   多选态要给网格加大底部内边距（96dp），否则最后一行被悬浮工具栏压住。
-- **批量下载的图片在下载页要收纳成一个文件夹组**：下载页是按 `fileName` 里的 `/` 归组的
-  （`DownloadScreen` 的 `folderGroups`，即网盘「整个文件夹下载」那套）——所以批量入口
-  （`ResolveViewModel.downloadVideoMedias`）给多张媒体的文件名加 `作品标题/` 前缀，
-  下载页就自然出现一个可折叠分组，而不是几十张散落的图片任务。**单张不加前缀**
+- **批量下载的图片在下载页要收纳成一个文件夹组**：下载页按 `fileName` 里的 `/` 把同一顶级目录的
+  多个任务归成一个**文件夹行**（`DownloadScreen` 的 `FolderItem`，即网盘「整个文件夹下载」那套）——
+  所以批量入口（`ResolveViewModel.downloadVideoMedias`）给多张媒体的文件名加 `作品标题/` 前缀，
+  下载页就自然出现一个文件夹分组，而不是几十张散落的图片任务。**单张不加前缀**
   （一个只有一张图的「文件夹」没有意义），所以「下载全部 / 下载所选」走批量入口、单张下载走
   `downloadVideoMedia`。批量入口同时负责传合轨音轨，别再退回只传 `url` 的写法。
-- **下载页定位滚动（fork）**：`DownloadScreen` 的 `listState` 有两条定位路径，共用同一套
-  `rootTasks`（无 `/` 单文件）在前 / `folderGroups`（含 `/` 按顶级目录分组）在下的下标口径：
-  ① 解析页入队后 `ResolveViewModel.pendingScrollTaskId` → 滚到**新入队任务**；
-  ② **跳转/直达进入下载页**（MainScreen `openTab=Download` 且确实从别的 Tab 切过来：通知点击、
-  深链接磁力预填）→ `locateActiveOnEnter` 滚到**当前 STATUS_DOWNLOADING/STATUS_PENDING 里列表最靠前**的任务。
+- **下载页列表组织（fork 改版）**：★ fork 已取消「文件区在上 / 文件夹区在下」的分区，单文件与文件夹
+  **统一按 `createTime` 倒序堆叠**（最新下载排最前；文件夹行取组内最新子任务的 `createTime`）。
+  统一展示项由 `buildDisplayItems(tasks)` 生成（`DownloadListItem.FileItem` / `FolderItem`），
+  渲染层与滚动定位共用同一函数。**文件夹默认收起**（`rememberSaveable` 初始 false），点头部展开。
+- **下载页定位滚动（fork）**：`DownloadScreen` 的 `listState` 有两条定位路径，都用 `buildDisplayItems`
+  的**统一排序列表**算绝对下标：① 解析页入队后 `ResolveViewModel.pendingScrollTaskId` → 滚到新入队任务
+  （文件夹任务 → 其文件夹行）；② **跳转/直达进入下载页**（MainScreen `openTab=Download` 且确实从
+  别的 Tab 切过来：通知点击、深链接磁力预填）→ `locateActiveOnEnter` 滚到**统一列表里第一个含
+  STATUS_DOWNLOADING/STATUS_PENDING 的展示项**（活动任务在文件夹内时滚到文件夹行，不展开进内部）。
   边界：手动切 Tab、已在下载页再点通知、无活动任务时不滚；都只滚一次（消费即停）。
   列表未加载完先等 `tasks` 更新再判定，避免空列表时白滚。
 

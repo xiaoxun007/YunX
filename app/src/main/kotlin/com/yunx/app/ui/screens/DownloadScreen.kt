@@ -163,21 +163,18 @@ fun DownloadScreen(
     LaunchedEffect(scrollTaskId, tasks) {
         val id = scrollTaskId ?: return@LaunchedEffect
         if (id == lastScrolledTaskId) return@LaunchedEffect
-        // 计算目标 index：rootTasks（无 '/' 单文件）在前，folderGroups（含 '/'）按顶级目录分组在后
-        val rootCount = tasks.count { !it.fileName.contains('/') }
+        // ★ fork 改版：列表为 createTime 倒序的统一展示项（文件行/文件夹行混排），
+        // 目标 index = 目标任务所在展示项在该统一列表中的位置（文件夹任务 → 其文件夹行）。
+        val items = buildDisplayItems(tasks)
         val target = tasks.firstOrNull { it.id == id }
         val index = when {
-            target != null && !target.fileName.contains('/') ->
-                tasks.indexOfFirst { it.id == id && !it.fileName.contains('/') }
-            target != null -> {
-                // 文件夹任务：定位到其顶级目录分组在列表中的位置
+            target == null -> -1
+            !target.fileName.contains('/') ->
+                items.indexOfFirst { it is DownloadListItem.FileItem && it.task.id == id }
+            else -> {
                 val folder = target.fileName.substringBefore('/')
-                val groups = tasks.filter { it.fileName.contains('/') }
-                    .map { it.fileName.substringBefore('/') }.distinct()
-                val groupIdx = groups.indexOf(folder)
-                if (groupIdx >= 0) rootCount + groupIdx else -1
+                items.indexOfFirst { it is DownloadListItem.FolderItem && it.folder == folder }
             }
-            else -> -1
         }
         if (index >= 0) {
             listState.animateScrollToItem(index)
@@ -191,32 +188,31 @@ fun DownloadScreen(
     }
 
     // ★ fork：跳转/直达进入下载页（MainScreen openTab=Download 且发生了实际切页）时，
-    // 滚到「当前正在下载/排队中」的最靠前任务。与上面的入队滚动共用 listState 与同一套
-    // rootTasks/folderGroups 下标口径；只滚一次，消费即停。
+    // 滚到「当前正在下载/排队中」的最靠前展示项。与上面的入队滚动共用 listState 与
+    // buildDisplayItems 统一排序口径；只滚一次，消费即停。
     LaunchedEffect(locateActiveOnEnter, tasks) {
         if (!locateActiveOnEnter) return@LaunchedEffect
         if (tasks.isEmpty()) return@LaunchedEffect  // 列表未加载：等下一次 tasks 更新再判定
-        val active = tasks.firstOrNull {
-            it.status == DownloadTaskEntity.STATUS_DOWNLOADING ||
-                it.status == DownloadTaskEntity.STATUS_PENDING
+        val items = buildDisplayItems(tasks)
+        // 统一列表里第一个含活动任务（下载中/排队）的展示项：文件命中文件行；
+        // 文件夹内有任一活动任务 → 滚到文件夹行本身（文件夹默认收起，不展开进内部）。
+        val index = items.indexOfFirst { entry ->
+            when (entry) {
+                is DownloadListItem.FileItem ->
+                    entry.task.status == DownloadTaskEntity.STATUS_DOWNLOADING ||
+                        entry.task.status == DownloadTaskEntity.STATUS_PENDING
+                is DownloadListItem.FolderItem -> entry.tasks.any {
+                    it.status == DownloadTaskEntity.STATUS_DOWNLOADING ||
+                        it.status == DownloadTaskEntity.STATUS_PENDING
+                }
+            }
         }
-        if (active == null) {
+        if (index < 0) {
             // 无正在下载/排队任务：静默消费，不滚动
             onLocateActiveConsumed()
             return@LaunchedEffect
         }
-        val rootCount = tasks.count { !it.fileName.contains('/') }
-        val index = if (!active.fileName.contains('/')) {
-            tasks.indexOfFirst { it.id == active.id && !it.fileName.contains('/') }
-        } else {
-            // 文件夹任务：定位到其顶级目录分组（与入队滚动同一口径）
-            val folder = active.fileName.substringBefore('/')
-            val groups = tasks.filter { it.fileName.contains('/') }
-                .map { it.fileName.substringBefore('/') }.distinct()
-            val groupIdx = groups.indexOf(folder)
-            if (groupIdx >= 0) rootCount + groupIdx else -1
-        }
-        if (index >= 0) listState.animateScrollToItem(index)
+        listState.animateScrollToItem(index)
         onLocateActiveConsumed()  // 无论是否滚到都只触发一次
     }
 
@@ -300,30 +296,28 @@ fun DownloadScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // 根目录任务（无相对路径）单独显示
-                    val rootTasks = tasks.filter { !it.fileName.contains('/') }
-                    // 文件夹下载任务：按「顶级目录」分组（整个文件夹归为一组，内部子文件夹不拆开）
-                    val folderGroups = tasks.filter { it.fileName.contains('/') }
-                        .groupBy { it.fileName.substringBefore('/') }
+                    // ★ fork 改版：取消「文件区/文件夹区」分区，单文件与文件夹统一按 createTime 倒序堆叠
+                    // （最新下载排最前；文件夹取组内最新子任务的 createTime 排序）。
+                    val displayItems = remember(tasks) { buildDisplayItems(tasks) }
 
-                    items(rootTasks, key = { it.id }) { task ->
-                        DownloadTaskCard(
-                            task = task,
-                            stats = stats[task.id],
-                            onPause = { viewModel.pause(task.id) },
-                            onResume = { viewModel.resume(task.id) },
-                            onRemove = { pendingDelete = task },
-                            onRedownload = { viewModel.redownload(task) },
-                            downloadDebug = downloadDebug,
-                            onOpenDebug = { debugTaskId = it }
-                        )
-                    }
-
-                    folderGroups.forEach { (folder, groupTasks) ->
-                        item(key = "folder_$folder") {
-                            FolderDownloadGroup(
-                                folder = folder,
-                                tasks = groupTasks,
+                    items(displayItems, key = { when (it) {
+                        is DownloadListItem.FileItem -> "file_${it.task.id}"
+                        is DownloadListItem.FolderItem -> "folder_${it.folder}"
+                    } }) { item ->
+                        when (item) {
+                            is DownloadListItem.FileItem -> DownloadTaskCard(
+                                task = item.task,
+                                stats = stats[item.task.id],
+                                onPause = { viewModel.pause(item.task.id) },
+                                onResume = { viewModel.resume(item.task.id) },
+                                onRemove = { pendingDelete = item.task },
+                                onRedownload = { viewModel.redownload(item.task) },
+                                downloadDebug = downloadDebug,
+                                onOpenDebug = { debugTaskId = it }
+                            )
+                            is DownloadListItem.FolderItem -> FolderDownloadGroup(
+                                folder = item.folder,
+                                tasks = item.tasks,
                                 stats = stats,
                                 onPause = { viewModel.pause(it) },
                                 onResume = { viewModel.resume(it) },
@@ -653,9 +647,10 @@ private fun FolderDownloadGroup(
     downloadDebug: Boolean = false,
     onOpenDebug: (Long) -> Unit = {}
 ) {
-    // 用 rememberSaveable：LazyColumn 的 item 滚出屏幕会被销毁，remember 会把它复位成「展开」，
-    // 用户收起的文件夹一滚动就又弹开了（saveable 状态按 item key 保存，滚回来仍是收起）
-    var expanded by rememberSaveable { mutableStateOf(true) }
+    // 用 rememberSaveable：LazyColumn 的 item 滚出屏幕会被销毁，remember 会把它复位，
+    // 用户收起的文件夹一滚动就又弹开了（saveable 状态按 item key 保存，滚回来仍是收起）。
+    // ★ fork 改版：默认收起（原默认展开 true）；点头部仍可展开查看内部文件。
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val completed = tasks.count { it.status == DownloadTaskEntity.STATUS_COMPLETED }
     val totalSize = tasks.sumOf { it.totalSize }
     // 聚合显示钳制：任何单项竞态残留都不会让"已下载 > 总大小"
@@ -1455,4 +1450,35 @@ private fun AddDownloadDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
+}
+
+/**
+ * 下载页列表展示项（★ fork 改版：取消「文件区/文件夹区」分区，统一按 createTime 倒序堆叠）。
+ */
+private sealed interface DownloadListItem {
+    /** 单文件任务（fileName 无 '/'） */
+    data class FileItem(val task: DownloadTaskEntity) : DownloadListItem
+
+    /** 文件夹分组（fileName 含 '/'，顶级目录归一组） */
+    data class FolderItem(val folder: String, val tasks: List<DownloadTaskEntity>) : DownloadListItem
+
+    /** 排序键：展示倒序依据；文件夹取组内最新子任务的下载时间 */
+    val sortKey: Long
+        get() = when (this) {
+            is FileItem -> task.createTime
+            is FolderItem -> tasks.maxOf { it.createTime }
+        }
+}
+
+/**
+ * tasks → 统一排序列表：单文件与文件夹混排，按 createTime 倒序（最新下载排最前）。
+ * 渲染层与两条滚动定位 effect（入队滚动 / 跳转定位）共用，保证口径一致。
+ */
+private fun buildDisplayItems(tasks: List<DownloadTaskEntity>): List<DownloadListItem> {
+    val files = tasks.filter { !it.fileName.contains('/') }
+        .map { DownloadListItem.FileItem(it) }
+    val folders = tasks.filter { it.fileName.contains('/') }
+        .groupBy { it.fileName.substringBefore('/') }
+        .map { (folder, group) -> DownloadListItem.FolderItem(folder, group) }
+    return (files + folders).sortedByDescending { it.sortKey }
 }
