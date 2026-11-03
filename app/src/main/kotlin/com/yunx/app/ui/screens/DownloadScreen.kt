@@ -298,7 +298,8 @@ fun DownloadScreen(
                 ) {
                     // ★ fork 改版：取消「文件区/文件夹区」分区，单文件与文件夹统一按 createTime 倒序堆叠
                     // （最新下载排最前；文件夹取组内最新子任务的 createTime 排序）。
-                    val displayItems = remember(tasks) { buildDisplayItems(tasks) }
+                    // 直接算在 LazyListScope 里（同原 rootTasks 写法），别用 remember —— 该作用域非 @Composable。
+                    val displayItems = buildDisplayItems(tasks)
 
                     items(displayItems, key = { when (it) {
                         is DownloadListItem.FileItem -> "file_${it.task.id}"
