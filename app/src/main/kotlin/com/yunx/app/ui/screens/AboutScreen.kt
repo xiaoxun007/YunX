@@ -538,7 +538,7 @@ private fun CardIcon(icon: ImageVector) {
 private fun GitHubCard(context: android.content.Context) {
     Card(
         onClick = {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/CYQawa/YunX"))
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/xiaoxun007/YunX"))
             context.startActivity(intent)
         },
         modifier = Modifier.fillMaxWidth(),
@@ -575,7 +575,7 @@ private fun GitHubCard(context: android.content.Context) {
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "github.com/CYQawa/YunX",
+                    text = "github.com/xiaoxun007/YunX",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

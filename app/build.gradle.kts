@@ -51,9 +51,10 @@ android {
         // 与上游 CYQawa/YunX 版本号对齐；fork 构建在 versionName 后加 "-gh<n>" 后缀以区分。
         // 上游 1.3.0（#178~#196，深链接/多账号/B站/小红书/抖音等）已合入；fork 后缀随主线重计。
         // 1.3.0-gh1 = 41（merge 上游 1.3.0）；1.3.0-gh2 = 42（merge 上游 #202/#204/#206/#208 + 公告弹窗移除）；
-        // 1.3.0-gh3 = 43（跳转定位 + 下载页列表改版 + 移除自动更新弹窗）。
-        versionCode = 43
-        versionName = "1.3.0-gh3"
+        // 1.3.0-gh3 = 43（跳转定位 + 下载页列表改版 + 移除自动更新弹窗）；
+        // 1.3.1-gh1 = 44（merge 上游 1.3.1：#228 蓝奏域名/#229 蓝奏文件夹/#232 Token 直达链接/#231 139 口令/#233 上传预览）。
+        versionCode = 44
+        versionName = "1.3.1-gh1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

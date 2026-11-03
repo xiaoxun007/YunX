@@ -388,7 +388,7 @@ private fun FactChip(text: String) {
 private fun GitHubCard(context: Context) {
     Card(
         onClick = {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/CYQawa/YunX"))
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/xiaoxun007/YunX"))
             context.startActivity(intent)
         },
         modifier = Modifier.fillMaxWidth(),
@@ -423,7 +423,7 @@ private fun GitHubCard(context: Context) {
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "github.com/CYQawa/YunX",
+                    text = "github.com/xiaoxun007/YunX",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -489,7 +489,7 @@ private fun TermsPage() {
             icon = Icons.Outlined.Code,
             title = "开源协议",
             paragraphs = listOf(
-                "本项目基于 GNU AGPL-3.0 协议开源，源码公开于 github.com/CYQawa/YunX。"
+                "本项目基于 GNU AGPL-3.0 协议开源，源码公开于 github.com/xiaoxun007/YunX。"
             )
         )
 
