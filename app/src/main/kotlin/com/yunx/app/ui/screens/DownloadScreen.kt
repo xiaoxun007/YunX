@@ -167,8 +167,10 @@ fun DownloadScreen(
         // 目标 index = 目标任务所在展示项在该统一列表中的位置（文件夹任务 → 其文件夹行）。
         val items = buildDisplayItems(tasks)
         val target = tasks.firstOrNull { it.id == id }
+        // 目标尚未随 Room Flow 刷进列表（刚入队 / 进程重建后首帧）：先不消费定位请求，
+        // 等下一次 tasks 更新再判定，避免旧列表误判“找不到”而提前消费、之后不再滚动。
+        if (target == null) return@LaunchedEffect
         val index = when {
-            target == null -> -1
             !target.fileName.contains('/') ->
                 items.indexOfFirst { it is DownloadListItem.FileItem && it.task.id == id }
             else -> {
@@ -180,8 +182,8 @@ fun DownloadScreen(
             listState.animateScrollToItem(index)
             lastScrolledTaskId = id
             onScrollTaskConsumed()
-        } else if (tasks.isNotEmpty()) {
-            // 列表已加载但目标不在（已删除/已完成清理）→ 消费请求，避免重复触发
+        } else {
+            // 目标在列表但未匹配到展示项（文件夹分组缺失等）：消费请求，避免重复触发
             lastScrolledTaskId = id
             onScrollTaskConsumed()
         }

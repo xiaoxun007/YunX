@@ -49,6 +49,9 @@ class MainActivity : ComponentActivity() {
     /** 深链接拿到的直链 / 磁力：交给下载页「添加下载任务」预填（磁力只有 Gopeed 引擎能下） */
     private val pendingAddUrl = mutableStateOf<String?>(null)
 
+    /** 通知点击带来的、需在下载页定位的任务 id；null = 不指定 */
+    private val pendingTaskId = mutableStateOf<Long?>(null)
+
     // ★ 通知权限不再在启动时申请/引导：统一收到引导页第 3 页（见 ui/screens/OnboardingPermissionPage.kt），
     //   之后只有设置页里的手动入口（「通知栏下载进度」）会再申请，避免每次启动都弹窗打扰。
     //   —— 上游 #124 收口；fork 删除本地 notificationPermLauncher/showNotificationGuide。
@@ -81,6 +84,7 @@ class MainActivity : ComponentActivity() {
         // ★ 只在首次创建时处理：旋转/进程重建会带着同一个 intent 再走一次 onCreate，重复消费会重复解析。
         if (savedInstanceState == null) {
             pendingTab.value = tabFromIntent(intent)
+            pendingTaskId.value = taskIdFromIntent(intent)
             handleDeepLink(intent)
         }
         setContent {
@@ -91,7 +95,9 @@ class MainActivity : ComponentActivity() {
                     incomingLink = pendingLink.value,
                     onIncomingLinkConsumed = { pendingLink.value = null },
                     incomingAddUrl = pendingAddUrl.value,
-                    onIncomingAddUrlConsumed = { pendingAddUrl.value = null }
+                    onIncomingAddUrlConsumed = { pendingAddUrl.value = null },
+                    incomingTaskId = pendingTaskId.value,
+                    onIncomingTaskIdConsumed = { pendingTaskId.value = null }
                 )
                 SafetyNoticeDialog()
             }
@@ -106,6 +112,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         tabFromIntent(intent)?.let { pendingTab.value = it }
+        pendingTaskId.value = taskIdFromIntent(intent)
         handleDeepLink(intent)
     }
 
@@ -143,11 +150,20 @@ class MainActivity : ComponentActivity() {
     private fun tabFromIntent(intent: Intent?): MainTab? =
         if (intent?.getStringExtra(EXTRA_OPEN_TAB) == TAB_DOWNLOAD) MainTab.Download else null
 
+    /** 通知 intent 携带的任务 id；-1 / 缺省视为 null（不定位具体任务） */
+    private fun taskIdFromIntent(intent: Intent?): Long? {
+        val v = intent?.getLongExtra(EXTRA_TASK_ID, -1L) ?: -1L
+        return if (v >= 0) v else null
+    }
+
     companion object {
         /** 「点击后打开哪个 Tab」的 intent extra 键（由 DownloadService 的通知 contentIntent 写入） */
         const val EXTRA_OPEN_TAB = "com.yunx.app.extra.OPEN_TAB"
 
         /** [EXTRA_OPEN_TAB] 的取值：打开「下载」Tab */
         const val TAB_DOWNLOAD = "download"
+
+        /** 通知点击需定位的任务 id（Long，由 DownloadService 的结果通知 contentIntent 写入） */
+        const val EXTRA_TASK_ID = "com.yunx.app.extra.TASK_ID"
     }
 }

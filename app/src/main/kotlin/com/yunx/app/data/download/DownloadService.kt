@@ -194,6 +194,19 @@ class DownloadService : Service() {
         /** 下载结果（完成/失败）通知 ID 基数：每个任务一条，避免并发任务互相覆盖 */
         private const val RESULT_ID_BASE = 2000
 
+        /** 分组汇总通知 ID：多条结果通知折叠为一组时的 summary 通知 */
+        private const val RESULT_SUMMARY_ID = 2100
+
+        /** 结果通知分组键：多条完成/失败通知在通知栏折叠到同一组 */
+        private const val RESULT_GROUP_KEY = "yunx_download_result"
+
+        /**
+         * 未被划掉的结果通知：taskId -> 是否成功（仅用于分组汇总计数）。
+         * 注意：系统不会在用户划掉子通知时回调本进程，这里的集合只增不减，
+         * summary 计数可能略偏大；如需精确计数需接 NotificationListenerService，本期不做。
+         */
+        private val activeResults = java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
+
         /** 结果胶囊停留时长（毫秒）：让流体云有终态曝光，随后转为可划掉的普通通知 */
         private const val RESULT_LINGER_MS = 3000L
 
@@ -208,15 +221,19 @@ class DownloadService : Service() {
          *
          * 实况通知（流体云）点开的场景就是「看下载进度」，落在解析页还得多点一次底部导航；
          * 所以带上 `MainActivity.EXTRA_OPEN_TAB = download`，由 MainActivity → MainScreen 切页。
+         * [taskId] 非空时一并带上，下载页据此定位到对应那条任务（完成/失败项均可定位）。
          * `FLAG_ACTIVITY_SINGLE_TOP` 让应用已在前台时走 onNewIntent（而不是再起一个 Activity 实例）。
          */
-        private fun openDownloadTabIntent(context: Context): PendingIntent {
+        private fun openDownloadTabIntent(context: Context, taskId: Long? = null): PendingIntent {
             val intent = Intent(context, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.TAB_DOWNLOAD)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (taskId != null) {
+                intent.putExtra(MainActivity.EXTRA_TASK_ID, taskId)
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             return PendingIntent.getActivity(
                 context,
-                0,
+                taskId?.toInt() ?: 0,
                 intent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
@@ -288,18 +305,56 @@ class DownloadService : Service() {
             ensureChannel(appContext)
             val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val id = (RESULT_ID_BASE + taskId).toInt()
+            activeResults[taskId] = success
             if (!promote || Build.VERSION.SDK_INT < 36) {
                 // 简化通知模式或系统不支持实时更新：直接给可划掉的普通结果通知
-                nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = false))
+                nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = false, taskId = taskId))
+                refreshSummary(appContext, nm)
                 return
             }
             // 终态胶囊：实时更新要求 ongoing，故停留期内保持 ongoing（另有超时兜底）
-            nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = true))
+            nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = true, taskId = taskId))
             resultScope.launch {
                 delay(RESULT_LINGER_MS)
                 // 转为普通通知：可划掉、点击打开应用；流体云胶囊随之收起
-                nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = false))
+                nm.notify(id, buildResultNotification(appContext, fileName, success, error, linger = false, taskId = taskId))
+                refreshSummary(appContext, nm)
             }
+        }
+
+        /**
+         * 刷新分组汇总通知：多条结果通知时折叠为一组，summary 展示完成/失败计数；
+         * 仅 1 条或没有时取消旧 summary，避免单条也被折叠。
+         */
+        private fun refreshSummary(context: Context, nm: NotificationManager) {
+            val count = activeResults.size
+            if (count <= 1) {
+                nm.cancel(RESULT_SUMMARY_ID)
+                return
+            }
+            val successCount = activeResults.values.count { it }
+            val failCount = count - successCount
+            val title = when {
+                failCount == 0 -> "下载完成 $count 项"
+                successCount == 0 -> "下载失败 $failCount 项"
+                else -> "下载完成 $successCount 项 · 失败 $failCount 项"
+            }
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+            builder
+                .setSmallIcon(R.drawable.icon)
+                .setContentTitle(title)
+                .setContentText("点击查看下载任务")
+                .setContentIntent(openDownloadTabIntent(context))
+                .setGroup(RESULT_GROUP_KEY)
+                .setGroupSummary(true)
+                .setNumber(count)
+                .setOnlyAlertOnce(true)
+            nm.notify(RESULT_SUMMARY_ID, builder.build())
         }
 
         /** 构建下载结果通知：linger=true 为流体云终态胶囊（ongoing + 请求提升），false 为可划掉的普通通知 */
@@ -308,9 +363,10 @@ class DownloadService : Service() {
             fileName: String,
             success: Boolean,
             error: String,
-            linger: Boolean
+            linger: Boolean,
+            taskId: Long
         ): Notification {
-            val contentIntent = openDownloadTabIntent(context)
+            val contentIntent = openDownloadTabIntent(context, taskId)
             val title = if (success) "下载完成" else "下载失败"
             val text = if (success) fileName else if (error.isBlank()) fileName else "$fileName：$error"
             val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -327,6 +383,10 @@ class DownloadService : Service() {
                 .setStyle(Notification.BigTextStyle().bigText(text))
                 .setContentIntent(contentIntent)
                 .setOnlyAlertOnce(true)
+            // 普通结果通知纳入分组折叠；停留期的胶囊保持独立，不参与分组
+            if (!linger) {
+                builder.setGroup(RESULT_GROUP_KEY)
+            }
             // 与下载中的通知同一口径：流体云胶囊 / 展开态左侧都用圆形应用图标
             if (Build.VERSION.SDK_INT >= 36) {
                 circularAppIcon(context)?.let { builder.setLargeIcon(it) }

@@ -264,7 +264,11 @@ fun MainScreen(
     /** 深链接拿到的直链 / 磁力：走下载页「添加下载任务」弹窗预填（磁力只有 Gopeed 引擎能下，不能走解析链路） */
     incomingAddUrl: String? = null,
     /** [incomingAddUrl] 被下载页接手后回调 */
-    onIncomingAddUrlConsumed: () -> Unit = {}
+    onIncomingAddUrlConsumed: () -> Unit = {},
+    /** 通知点击带来的、需在下载页定位的任务 id；null = 不指定 */
+    incomingTaskId: Long? = null,
+    /** [incomingTaskId] 被下载页接手后回调 */
+    onIncomingTaskIdConsumed: () -> Unit = {}
 ) {
     var currentTab by rememberSaveable { mutableStateOf(MainTab.Resolve) }
 
@@ -281,7 +285,8 @@ fun MainScreen(
     // 实况通知等外部来源请求切 Tab：读一次即消费（清空由调用方做）
     LaunchedEffect(openTab) {
         if (openTab != null) {
-            if (openTab == MainTab.Download && currentTab != MainTab.Download) {
+            // 带具体任务 id 的通知点击走 scrollTaskId 精确定位，不再置「活动任务兜底滚动」，避免两处滚动互相抢
+            if (openTab == MainTab.Download && currentTab != MainTab.Download && incomingTaskId == null) {
                 locateActiveDownload = true
             }
             currentTab = openTab
@@ -1410,8 +1415,11 @@ fun MainScreen(
                                 MainTab.Download -> DownloadScreen(
                                     scrollBehavior,
                                     downloadViewModel,
-                                    scrollTaskId = resolveViewModel.pendingScrollTaskId,
-                                    onScrollTaskConsumed = { resolveViewModel.consumePendingScrollTaskId() },
+                                    scrollTaskId = incomingTaskId ?: resolveViewModel.pendingScrollTaskId,
+                                    onScrollTaskConsumed = {
+                                        onIncomingTaskIdConsumed()
+                                        resolveViewModel.consumePendingScrollTaskId()
+                                    },
                                     // 下载调试开关（开发调试菜单）：开启后下载页长按任务可进「调试信息」页
                                     downloadDebug = ThemeController.downloadDebug,
                                     // 深链接进来的直链 / 磁力：预填「添加下载任务」弹窗，由用户确认后入队
