@@ -1115,7 +1115,9 @@ class ResolveViewModel(
      */
     fun downloadAllVideoMedia() {
         val result = (uiState as? ResolveUiState.Video)?.result ?: return
-        downloadVideoMedias(result.medias)
+        // ★ 只下**默认档**：「全部下载」面对的是哔哩哔哩那种一屏多画质/多音质的列表，
+        //   把这些档全下就是同一段视频 5 份、几百兆（挑档是单条入口的事，见 primaryMedias）
+        downloadVideoMedias(result.primaryMedias)
     }
 
     /**

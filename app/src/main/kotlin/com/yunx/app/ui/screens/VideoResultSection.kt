@@ -541,6 +541,10 @@ private fun CellBadge(text: String, modifier: Modifier = Modifier) {
 private fun DownloadAllBar(result: VideoParseResult, onDownloadAll: () -> Unit) {
     // 没有媒体时不占位（空结果通常意味着解析没拿到直链）
     if (result.medias.isEmpty()) return
+    // 计数按**默认档**算：多画质/多音质那份备用列表只是给人挑的，全部下载不会一并下（见 primaryMedias）
+    val count = result.primaryMedias.size.coerceAtLeast(1)
+    // 列表里还有备用档时把「默认档」写出来，免得用户对着 7 行列表疑惑按钮为什么只写 1 项
+    val label = if (result.medias.size > count) "全部下载（默认档 $count 项）" else "全部下载（$count 项）"
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Button(
             onClick = onDownloadAll,
@@ -549,7 +553,7 @@ private fun DownloadAllBar(result: VideoParseResult, onDownloadAll: () -> Unit) 
                 .padding(horizontal = 16.dp, vertical = 10.dp)
                 .height(48.dp)
         ) {
-            Text("全部下载（${result.medias.size} 项）")
+            Text(label)
         }
     }
 }

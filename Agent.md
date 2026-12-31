@@ -1727,7 +1727,7 @@ operation = 入队/暂停/删除等用户关键操作。
 | 快手 | 分享页 SSR 的 `window.INIT_STATE` | 单文件 mp4 | 不需要 |
 | 微博 | `m.weibo.cn/statuses/show`（伪装 XHR、**不跟随重定向**）、`h5.video.weibo.com/api/component` | 单文件 mp4（720p 优先）/ 九宫格原图 | 不需要（提高成功率） |
 | AcFun | `?quickViewId=videoInfo_new&ajaxpipe=1` 的 `window.videoInfo` | **m3u8** → 自动走 HLS 路径 | 不需要 |
-| 哔哩哔哩 | `x/web-interface/view` + `x/player/playurl`：未登录 `fnval=1&platform=html5` 取单文件，已登录 `fnval=4048` 取 DASH | 单文件低清 /（已登录）**DASH 分轨**（音视频分离，下载后由 `DashMuxer` 本地合轨） | 可选（登录后画质更高） |
+| 哔哩哔哩 | `x/web-interface/view` + `x/player/playurl`：未登录 `fnval=1&platform=html5` 取单文件，已登录 `fnval=4048` 取 DASH | 单文件低清 /（已登录）**DASH 全档位**：每档画质、每档音质各一条媒体行，挑哪档下哪档（音视频分离，下载后由 `DashMuxer` 本地合轨） | 可选（登录后画质更高、档位可选） |
 | Pixiv | `ajax/illust/{id}` + `ajax/illust/{id}/pages` | 每页**原图**直链 | **要全量必须登录，但只支持手动填 Cookie**（实测 2026-10：未登录也能解析**一部分公开作品**，R18 / 受限作品与其余部分必须登录；网页登录在 WebView 里过不了它的风控，见 §3.44） |
 
 **刻意不做的**：YouTube / TikTok / Instagram（依赖 yt-dlp、gallery-dl）、知乎（curl_cffi TLS 指纹 + bs4）、
@@ -1860,6 +1860,13 @@ Android 上无法闭环，要么要把用户链接交给外部服务，宁可不
   下载页就自然出现一个文件夹分组，而不是几十张散落的图片任务。**单张不加前缀**
   （一个只有一张图的「文件夹」没有意义），所以「下载全部 / 下载所选」走批量入口、单张下载走
   `downloadVideoMedia`。批量入口同时负责传合轨音轨，别再退回只传 `url` 的写法。
+- **多档位解析（哔哩哔哩画质/音质选择）**：`playurl` 一次就把所有可用档位都下发了，所以
+  `BilibiliParser.dashMedias` **每档画质、每档音质各列一条媒体行**（同画质号的 AVC/HEVC/AV1 只留
+  兼容性最好的一路；每条视频档都挂最高音轨；音频行是 `VideoMediaKind.AUDIO` + `.m4a`），
+  用户在结果页**点哪条下哪条**。新增字段 `VideoMedia.isAlternateVariant` 标「备用档」，
+  `VideoParseResult.primaryMedias` 只含默认档 —— **「全部下载」必须走 `primaryMedias`**，
+  否则点一次会把 5 个画质各下一份（几百兆）；底部按钮的计数也按默认档算。
+  `VideoMedia` 不落库，所以这个字段**不需要 Room 迁移**。
 - **下载页列表组织（fork 改版）**：★ fork 已取消「文件区在上 / 文件夹区在下」的分区，单文件与文件夹
   **统一按 `createTime` 倒序堆叠**（最新下载排最前；文件夹行取组内最新子任务的 `createTime`）。
   统一展示项由 `buildDisplayItems(tasks)` 生成（`DownloadListItem.FileItem` / `FolderItem`），
@@ -1897,8 +1904,9 @@ Android 上无法闭环，要么要把用户链接交给外部服务，宁可不
 
 **TODO（改动前先读）**：
 
-1. **B站画质**：DASH 音视频分离的**本地合轨已实现**（`fnval=4048` + `DashMuxer`，见 §3.42），别再把它
-   当待办；剩下的限制是**未登录拿不到 DASH 高清**、以及番剧/付费内容不返回可合轨的流；
+1. **B站画质**：DASH 音视频分离的**本地合轨已实现**（`fnval=4048` + `DashMuxer`，见 §3.42），
+   多档位选择也已实现（`dashMedias` 列出全部画质/音质，见上条）；剩下的限制是
+   **未登录拿不到 DASH**（匿名只有一档单文件，无可选项）、以及番剧/付费内容不返回可合轨的流；
 2. **B站 playurl 若被要求 WBI 签名**：现在用的是公开的 `x/player/playurl`，一旦该接口开始强制签名，
    需要实现 WBI 签名或改用其它公开接口；
 3. **Pixiv 动图**（ugoira，zip + 帧时长表）与**小说**未支持，识别层会给出明确提示而不是产出打不开的文件；

@@ -60,7 +60,15 @@ data class VideoMedia(
      * 媒体类型保持 [VideoMediaKind.IMAGE]，所以结果页的网格/多选/批量下载都不受影响；
      * 空 = 普通静图。
      */
-    val motionUrl: String = ""
+    val motionUrl: String = "",
+    /**
+     * 多档备用项：同一次解析里除「默认档」以外的其它画质/音质（哔哩哔哩 DASH 会一次性下发多档）。
+     *
+     * 结果页照常逐条列出，供用户**挑一档**下载；`false` 的那条是该作品默认给的档位。
+     * 「全部下载」只下默认档（见 [VideoParseResult.primaryMedias]）—— 否则一次点下去会把
+     * 5 个画质各下一份，几百兆起步。
+     */
+    val isAlternateVariant: Boolean = false
 )
 
 /**
@@ -91,6 +99,14 @@ data class VideoParseResult(
 ) {
     val videoCount: Int get() = medias.count { it.kind == VideoMediaKind.VIDEO }
     val imageCount: Int get() = medias.count { it.kind == VideoMediaKind.IMAGE }
+
+    /**
+     * 默认档媒体：「全部下载」只下这些。
+     *
+     * 多画质/多音质解析（哔哩哔哩）会把每一档都列进 [medias]，那些档是给用户**单选**的；
+     * 批量入口若照单全收，点一次「全部下载」就是同一段视频下 5 份、几百兆。
+     */
+    val primaryMedias: List<VideoMedia> get() = medias.filter { !it.isAlternateVariant }
 }
 
 /** 解析失败的原因分类 —— 决定给用户看什么话，而不是把 HTTP 状态码甩出去 */
