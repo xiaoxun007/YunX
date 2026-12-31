@@ -54,8 +54,9 @@ android {
         // 1.3.0-gh3 = 43（跳转定位 + 下载页列表改版 + 移除自动更新弹窗）；
         // 1.3.1-gh1 = 44（merge 上游 1.3.1：#228 蓝奏域名/#229 蓝奏文件夹/#232 Token 直达链接/#231 139 口令/#233 上传预览）；
         // 1.3.1-gh2 = 45（fork：下载结果通知分组聚合 + 通知点击定位到对应任务 + 修入队后滚动定位竞态）。
-        versionCode = 45
-        versionName = "1.3.1-gh2"
+        // 1.3.1-gh3 = 46（fork：哔哩哔哩多档位自选 —— 全画质/全音质逐条列出，挑哪档下哪档）。
+        versionCode = 46
+        versionName = "1.3.1-gh3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
